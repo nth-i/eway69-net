@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>eway69.net — Edge Mesh, Protocol Routing & Delivery Network</title>
+  <style>
+    :root {
+      --bg: #080c14;
+      --surface: #0f1623;
+      --surface-alt: #151f30;
+      --border: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --purple: #a855f7;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: inherit; text-decoration: none; }
+    section[id] { scroll-margin-top: 84px; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(8, 12, 20, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex; justify-content: space-between; align-items: center; height: 68px;
+    }
+    .logo { font-family: monospace; font-size: 18px; font-weight: 700; letter-spacing: 0.4px; }
+    .logo span { color: var(--accent); }
+    nav { display: flex; gap: 24px; align-items: center; font-size: 14px; color: var(--muted); }
+    nav a:hover { color: var(--text); }
+    .nav-cta {
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: var(--accent);
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+    .hero {
+      padding: 84px 0 64px;
+      border-bottom: 1px solid var(--border);
+      background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.08), transparent 55%);
+    }
+    .pill-tag {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-family: monospace; font-size: 12px; color: var(--emerald);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 5px 12px; border-radius: 999px; margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: 44px; line-height: 1.15; font-weight: 800; max-width: 820px; margin-bottom: 18px;
+    }
+    .hero p {
+      font-size: 18px; color: var(--muted); max-width: 720px; margin-bottom: 30px;
+    }
+    .hero-actions { display: flex; gap: 14px; flex-wrap: wrap; }
+    .btn-primary {
+      background: var(--accent); color: #04101c; font-weight: 700;
+      padding: 12px 22px; border-radius: 8px; font-size: 14px; border: none; cursor: pointer;
+    }
+    .btn-secondary {
+      background: var(--surface); color: var(--text); font-weight: 600;
+      padding: 12px 22px; border-radius: 8px; font-size: 14px; border: 1px solid var(--border);
+    }
+    .arch-box {
+      margin-top: 48px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 28px;
+    }
+    .arch-title {
+      font-family: monospace; font-size: 12px; color: var(--accent);
+      text-transform: uppercase; letter-spacing: 1px; margin-bottom: 20px;
+    }
+    .arch-grid {
+      display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 16px; align-items: center;
+    }
+    .arch-col {
+      background: var(--surface-alt); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px;
+    }
+    .arch-col h3 { font-size: 15px; margin-bottom: 6px; color: var(--text); }
+    .arch-col p { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+    .node-list { display: flex; flex-direction: column; gap: 6px; font-family: monospace; font-size: 12px; }
+    .node-item {
+      background: var(--bg); border: 1px solid var(--border);
+      padding: 6px 10px; border-radius: 6px; display: flex; justify-content: space-between;
+    }
+    .arrow { font-family: monospace; font-size: 20px; color: var(--accent); text-align: center; }
+    .section { padding: 72px 0; border-bottom: 1px solid var(--border); }
+    .section-head { margin-bottom: 36px; }
+    .section-head h2 { font-size: 28px; margin-bottom: 8px; }
+    .section-head p { color: var(--muted); font-size: 15px; max-width: 680px; }
+    .cards-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px;
+    }
+    .proto-badge {
+      display: inline-block; font-family: monospace; font-size: 11px; font-weight: 700;
+      padding: 3px 8px; border-radius: 5px; margin-bottom: 10px;
+    }
+    .b-mqtt { background: rgba(56,189,248,0.16); color: #7dd3fc; }
+    .b-coap { background: rgba(168,85,247,0.16); color: #d8b4fe; }
+    .b-opcua { background: rgba(245,158,11,0.16); color: #fcd34d; }
+    .b-mavlink { background: rgba(239,68,68,0.16); color: #fca5a5; }
+    .card h3 { font-size: 16px; margin-bottom: 6px; }
+    .card p { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    .meta-line { font-family: monospace; font-size: 11px; color: var(--accent); }
+    .split-2 { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 24px; }
+    pre {
+      background: #05080f; border: 1px solid var(--border); border-radius: 10px;
+      padding: 18px; font-family: monospace; font-size: 12px; color: #cbd5e1;
+      overflow-x: auto; line-height: 1.55;
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    input, select, textarea {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit;
+    }
+    footer {
+      padding: 36px 0; font-size: 13px; color: var(--muted);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    @media (max-width: 960px) {
+      .arch-grid { grid-template-columns: 1fr; }
+      .arrow { transform: rotate(90deg); }
+      .cards-4 { grid-template-columns: repeat(2, 1fr); }
+      .split-2 { grid-template-columns: 1fr; }
+      .hero h1 { font-size: 32px; }
+    }
+    @media (max-width: 600px) {
+      .cards-4, .form-grid { grid-template-columns: 1fr; }
+      nav a:not(.nav-cta) { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-inner">
+      <a href="#" class="logo">eway69<span>.net</span></a>
+      <nav>
+        <a href="#architecture">Architecture</a>
+        <a href="#adapters">Adapter Registry</a>
+        <a href="#quickstart">Gateway Runtime</a>
+        <a href="https://eway69.com" target="_blank" rel="noopener">eway69.com ↗</a>
+        <a href="#partner" class="nav-cta">OEM / Integrator Access ↓</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="pill-tag">EDGE MESH &bull; PROTOCOL ROUTING &bull; DELIVERY NETWORK</div>
+        <h1>Cross-Protocol Edge Stitching for Smart-Object OEMs &amp; Integrators.</h1>
+        <p>
+          Already run your own device cloud? Deploy the lightweight <strong>eway69-net</strong> Go edge runtime to ingest
+          <strong>MQTT, CoAP, OPC UA, and MAVLink</strong> silos, enforce deterministic priority routing with SQLite store-and-forward,
+          and deliver canonical JSON envelopes to your upstream endpoints.
+        </p>
+        <div class="hero-actions">
+          <a href="#quickstart" class="btn-primary">Run Gateway Runtime →</a>
+          <a href="#adapters" class="btn-secondary">Explore Adapter Registry</a>
+        </div>
+
+        <div id="architecture" class="arch-box">
+          <div class="arch-title">// eway69-net Canonical Edge Fabric Topology</div>
+          <div class="arch-grid">
+            <div class="arch-col">
+              <h3>1. Southbound Adapters</h3>
+              <p>Protocol ingestion &amp; schema normalization</p>
+              <div class="node-list">
+                <div class="node-item"><span>MQTT Sensor</span><span style="color:var(--accent)">:1883</span></div>
+                <div class="node-item"><span>CoAP Node</span><span style="color:var(--purple)">udp :5683</span></div>
+                <div class="node-item"><span>OPC UA PLC</span><span style="color:var(--amber)">opc.tcp</span></div>
+                <div class="node-item"><span>MAVLink UAV</span><span style="color:var(--red)">udp :14550</span></div>
+              </div>
+            </div>
+            <div class="arrow">━━▶</div>
+            <div class="arch-col">
+              <h3>2. Thin Edge Controller</h3>
+              <p>Zero-bloat Go supervisor &amp; local resilience</p>
+              <div class="node-list">
+                <div class="node-item"><span>mTLS / Silo ACL</span><span style="color:var(--emerald)">VERIFIED</span></div>
+                <div class="node-item"><span>Priority Policy</span><span style="color:var(--amber)">4 TIERS</span></div>
+                <div class="node-item"><span>SQLite Buffer</span><span style="color:var(--accent)">STORE-FWD</span></div>
+                <div class="node-item"><span>Replay Engine</span><span style="color:var(--emerald)">BATCH-25</span></div>
+              </div>
+            </div>
+            <div class="arrow">━━▶</div>
+            <div class="arch-col">
+              <h3>3. Northbound Delivery</h3>
+              <p>Low-latency fan-out to customer clouds</p>
+              <div class="node-list">
+                <div class="node-item"><span>eway69.online WS</span><span style="color:var(--emerald)">/ws/stream</span></div>
+                <div class="node-item"><span>Relay Broker</span><span style="color:var(--accent)">broker.eway69.net</span></div>
+                <div class="node-item"><span>HTTP Webhook</span><span style="color:var(--muted)">JSON POST</span></div>
+                <div class="node-item"><span>ATS / MES Bridge</span><span style="color:var(--red)">PRIORITY</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="adapters" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Protocol Adapter Registry</h2>
+          <p>Each southbound adapter normalizes heterogeneous binary or topic payloads into a unified <code>eway69.Envelope</code> with deterministic priority routing.</p>
+        </div>
+        <div class="cards-4">
+          <div class="card">
+            <span class="proto-badge b-mavlink">MAVLINK &bull; SAFETY_CRITICAL_ATS</span>
+            <h3>MAVLink UAV / U-Space</h3>
+            <p>Ingests telemetry frames from PX4/ArduPilot flight controllers and corridor monitors for low-latency airspace routing.</p>
+            <div class="meta-line">Target: ats://corridor-monitor</div>
+          </div>
+          <div class="card">
+            <span class="proto-badge b-opcua">OPC UA &bull; HIGH</span>
+            <h3>OPC UA Industrial PLC</h3>
+            <p>Bridges factory floor PLC tags and turbine/line diagnostics into structured JSON streams for MES analytics.</p>
+            <div class="meta-line">Target: grpc://mes-analytics</div>
+          </div>
+          <div class="card">
+            <span class="proto-badge b-mqtt">MQTT &bull; STANDARD</span>
+            <h3>MQTT Edge Gateways</h3>
+            <p>Subscribes to industrial and commercial IoT brokers, stitching device telemetry into enterprise ERP and cloud webhooks.</p>
+            <div class="meta-line">Target: webhook://erp-silo</div>
+          </div>
+          <div class="card">
+            <span class="proto-badge b-coap">COAP UDP :5683 &bull; LOW_POWER</span>
+            <h3>CoAP Constrained Nodes</h3>
+            <p>Native UDP listener on port 5683 for battery-powered field sensors and NB-IoT gateways requiring minimal packet overhead.</p>
+            <div class="meta-line">Target: mqtt://field-cloud</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Gateway Runtime &amp; Relay Quickstart</h2>
+          <p>Run the single-binary Go gateway locally or on edge Linux ARM64/x86 nodes with embedded SQLite store-and-forward and live WebSocket operator diagnostics.</p>
+        </div>
+        <div class="split-2">
+          <div>
+            <h3 style="font-size:15px;margin-bottom:10px;color:var(--accent);">1. Start eway69-net Edge Gateway (Go)</h3>
+<pre># Clone &amp; run gateway with live CoAP UDP (:5683) + Operator Console (:8069)
+git clone https://github.com/nth-i/eway69-net.git
+cd eway69-net
+go run ./cmd/gateway --port :8069 --coap-port :5683 --db eway69_edge_buffer.db
+
+# Endpoints exposed immediately:
+# Operator Console : http://localhost:8069/
+# Live WS Stream   : ws://localhost:8069/ws/stream
+# JSON Ingest API  : POST http://localhost:8069/ingest
+# Health &amp; Buffer  : GET  http://localhost:8069/health</pre>
+          </div>
+          <div>
+            <h3 style="font-size:15px;margin-bottom:10px;color:var(--emerald);">2. Canonical Stitched Envelope Output</h3>
+<pre>{
+  "envelope_id": "ew69-25f8d9",
+  "silo_origin": "mavlink://u-space-corridor-north",
+  "protocol": "MAVLINK",
+  "priority": "SAFETY_CRITICAL_ATS",
+  "timestamp_utc": "2026-12-31T11:12:13Z",
+  "normalized": {
+    "sys_id": 14, "agl_m": 119, "lat": 59.4374, "lon": 24.7548
+  },
+  "routed_targets": ["eway69.online/live-airspace", "ats://corridor-monitor"],
+  "status": "OK"
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="partner" class="section" style="border-bottom:none;">
+      <div class="container">
+        <div class="split-2">
+          <div>
+            <div class="pill-tag">OEM &amp; SYSTEM INTEGRATOR ACCESS</div>
+            <h2 style="font-size:28px;margin-bottom:12px;">Request Gateway Binaries or Custom Protocol Adapters</h2>
+            <p style="color:var(--muted);font-size:15px;margin-bottom:18px;">
+              Building multi-protocol edge deployments across industrial PLCs, UAV corridors, or constrained field sensors?
+              Connect with our engineering team to test <strong>broker.eway69.net</strong> relay endpoints or request custom southbound adapters.
+            </p>
+            <p style="font-family:monospace;font-size:13px;color:var(--accent);">Direct Engineering Contact: connect@eway69.com</p>
+          </div>
+          <div class="card">
+            <form action="https://formsubmit.co/connect@eway69.com" method="POST">
+              <input type="hidden" name="_subject" value="eway69.net — OEM / Integrator Gateway Inquiry" />
+              <input type="hidden" name="_captcha" value="false" />
+              <input type="hidden" name="_template" value="table" />
+              <input type="hidden" name="_autoresponse" value="Thank you for reaching out to eway69.net. We have received your OEM / System Integrator inquiry and will share gateway runtime access details within 1 business day. — Team eway69 (connect@eway69.com)" />
+
+              <div class="form-grid">
+                <div class="field">
+                  <label>Your Name</label>
+                  <input type="text" name="name" required placeholder="Alex Rivera" />
+                </div>
+                <div class="field">
+                  <label>Work Email</label>
+                  <input type="email" name="email" required placeholder="alex@oem-systems.io" />
+                </div>
+              </div>
+              <div class="field">
+                <label>Primary Southbound Protocols</label>
+                <select name="protocols">
+                  <option value="MQTT + CoAP">MQTT + CoAP (IoT / Field Gateways)</option>
+                  <option value="OPC UA + MQTT">OPC UA + MQTT (Industrial / Factory PLC)</option>
+                  <option value="MAVLink + CoAP">MAVLink + CoAP (UAV / Robotics / U-Space)</option>
+                  <option value="All 4 Protocols / Custom">All 4 Protocols / Custom Adapter</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Deployment &amp; Upstream Target Details</label>
+                <textarea name="message" rows="3" required placeholder="Describe your edge hardware, target cloud/webhook, or throughput needs..."></textarea>
+              </div>
+              <button type="submit" class="btn-primary" style="width:100%;">Request Gateway &amp; Broker Access →</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="container">
+    <footer>
+      <div><strong>eway69.net</strong> &bull; Edge Mesh, Protocol Routing &amp; Delivery Network (Nth-i DataLab)</div>
+      <div><a href="https://eway69.com" target="_blank" rel="noopener">eway69.com</a> &bull; <a href="mailto:connect@eway69.com">connect@eway69.com</a></div>
+    </footer>
+  </div>
+</body>
+</html>
