@@ -20,10 +20,13 @@ import (
 
 func main() {
 	httpAddr := flag.String("port", ":8069", "HTTP & WebSocket listen address")
+	mavlinkAddr := flag.String("mavlink-port", ":14550", "UDP MAVLink v1/v2 southbound listen address")
 	coapAddr := flag.String("coap-port", ":5683", "UDP CoAP southbound listen address")
+	mqttAddr := flag.String("mqtt-port", ":1883", "TCP MQTT v3.1.1 embedded broker listen address")
+	opcuaAddr := flag.String("opcua-port", ":4840", "TCP OPC-UA industrial PLC bridge listen address")
 	dbPath := flag.String("db", "eway69_edge_buffer.db", "SQLite Store-and-Forward database file")
 	webhookURL := flag.String("webhook", "", "Optional upstream HTTP webhook URL")
-	simulate := flag.Bool("simulate", true, "Run built-in MQTT/CoAP/OPC-UA/MAVLink simulator")
+	simulate := flag.Bool("simulate", false, "Run built-in background simulator alongside real listeners")
 	flag.Parse()
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -48,7 +51,15 @@ func main() {
 			env.EnvelopeID, env.SiloOrigin, env.Priority, env.Status)
 	}
 
-	// Start real UDP CoAP adapter
+	// 1. Real MAVLink v1/v2 UDP Adapter (:14550)
+	mavAdapter := adapters.NewMAVLinkUDPAdapter(*mavlinkAddr)
+	go func() {
+		if err := mavAdapter.Start(ctx, onFrame); err != nil {
+			log.Printf("[adapter] MAVLink listener stopped: %v", err)
+		}
+	}()
+
+	// 2. Real CoAP RFC-7252 / JSON UDP Adapter (:5683)
 	coapAdapter := adapters.NewCoAPUDPAdapter(*coapAddr)
 	go func() {
 		if err := coapAdapter.Start(ctx, onFrame); err != nil {
@@ -56,7 +67,23 @@ func main() {
 		}
 	}()
 
-	// Start multi-protocol simulator if enabled
+	// 3. Embedded MQTT v3.1.1 TCP Broker (:1883)
+	mqttAdapter := adapters.NewMQTTBrokerAdapter(*mqttAddr)
+	go func() {
+		if err := mqttAdapter.Start(ctx, onFrame); err != nil {
+			log.Printf("[adapter] MQTT broker stopped: %v", err)
+		}
+	}()
+
+	// 4. Industrial OPC-UA PLC TCP Bridge (:4840)
+	opcuaAdapter := adapters.NewOPCUABridgeAdapter(*opcuaAddr)
+	go func() {
+		if err := opcuaAdapter.Start(ctx, onFrame); err != nil {
+			log.Printf("[adapter] OPC-UA bridge stopped: %v", err)
+		}
+	}()
+
+	// Optional internal background simulator
 	if *simulate {
 		sim := adapters.NewMultiProtocolSimulator(2 * time.Second)
 		go func() {
@@ -98,11 +125,40 @@ func main() {
 		_ = json.NewEncoder(w).Encode(env)
 	})
 
+	// Store-and-Forward Outage & Replay Control Endpoint
+	mux.HandleFunc("/api/outage", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Outage bool `json:"outage"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+			return
+		}
+		ctrl.SetSimulateOutage(req.Outage)
+		if req.Outage {
+			log.Printf("[controller] SIMULATED UPSTREAM OUTAGE ENABLED — buffering envelopes to SQLite")
+		} else {
+			log.Printf("[controller] UPSTREAM LINK RESTORED — replayed queued envelopes from SQLite")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		stats := ctrl.Stats()
+		stats["ws_clients"] = hub.ClientCount()
+		_ = json.NewEncoder(w).Encode(stats)
+	})
+
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		stats := ctrl.Stats()
 		stats["ws_clients"] = hub.ClientCount()
-		stats["status"] = "EDGE_ONLINE"
+		if ctrl.IsOutageSimulated() {
+			stats["status"] = "UPSTREAM_OUTAGE_BUFFERING"
+		} else {
+			stats["status"] = "EDGE_ONLINE"
+		}
 		_ = json.NewEncoder(w).Encode(stats)
 	})
 
@@ -113,10 +169,13 @@ func main() {
 
 	go func() {
 		log.Printf("==================================================")
-		log.Printf(" eway69-net Edge Gateway v0.1 (Go)")
+		log.Printf(" eway69-net Edge Gateway v0.3 (Go — 4 Live Adapters + Store-and-Forward)")
 		log.Printf(" Operator UI   : http://localhost%s", *httpAddr)
 		log.Printf(" Live WS Stream: ws://localhost%s/ws/stream", *httpAddr)
-		log.Printf(" CoAP UDP Port : udp://localhost%s", *coapAddr)
+		log.Printf(" MAVLink UDP   : udp://localhost%s", *mavlinkAddr)
+		log.Printf(" CoAP UDP      : udp://localhost%s", *coapAddr)
+		log.Printf(" MQTT Broker   : tcp://localhost%s", *mqttAddr)
+		log.Printf(" OPC-UA Bridge : tcp://localhost%s", *opcuaAddr)
 		log.Printf("==================================================")
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
@@ -159,10 +218,10 @@ const operatorConsoleHTML = `<!DOCTYPE html>
     }
     .container { max-width: 1280px; margin: 0 auto; }
     header {
-      display: flex; justify-content: space-between; align-items: center;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
       padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }
     .badge-live {
       display: inline-flex; align-items: center; gap: 6px;
@@ -170,7 +229,21 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       border: 1px solid rgba(16, 185, 129, 0.35);
       padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
     }
+    .badge-outage {
+      background: rgba(245, 158, 11, 0.18); color: var(--amber);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+    }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .badge-outage .dot { background: var(--amber); }
+    .header-actions { display: flex; align-items: center; gap: 12px; }
+    .outage-btn {
+      padding: 7px 13px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.14); color: #fcd34d;
+    }
+    .outage-btn:hover { background: rgba(245, 158, 11, 0.25); }
+    .outage-btn.restore {
+      border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.2); color: #6ee7b7;
+    }
     .kpis {
       display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px;
     }
@@ -178,8 +251,10 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       background: var(--panel); border: 1px solid var(--border);
       border-radius: 10px; padding: 16px;
     }
+    .kpi.buffering { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.06); }
     .kpi-label { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.8px; }
     .kpi-value { font-size: 26px; font-weight: 700; margin-top: 6px; color: var(--text); }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
     .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
     .card {
       background: var(--panel); border: 1px solid var(--border);
@@ -209,6 +284,7 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       background: var(--panel-alt); border: 1px solid var(--border);
       border-radius: 8px; padding: 10px 12px; font-size: 12px;
     }
+    .row.replayed { border-left: 3px solid var(--green); }
     .row-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
     .pill {
       padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700;
@@ -217,6 +293,7 @@ const operatorConsoleHTML = `<!DOCTYPE html>
     .p-HIGH { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
     .p-STANDARD { background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.4); }
     .p-LOW_POWER { background: rgba(168,85,247,0.2); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.4); }
+    .status-replayed { color: var(--green); font-weight: 700; }
     .payload {
       color: var(--muted); white-space: pre-wrap; word-break: break-all;
       font-size: 11px; background: rgba(0,0,0,0.25); padding: 6px 8px; border-radius: 4px;
@@ -239,16 +316,19 @@ const operatorConsoleHTML = `<!DOCTYPE html>
     <header>
       <div class="brand">
         <h1>eway69-net <span style="color:var(--accent);font-weight:400;">// Edge Fabric Console</span></h1>
-        <span class="badge-live"><span class="dot"></span><span id="connStatus">CONNECTING WS...</span></span>
+        <span class="badge-live" id="connBadge"><span class="dot"></span><span id="connStatus">CONNECTING WS...</span></span>
       </div>
-      <div style="font-size:12px;color:var(--muted);">CoAP UDP :5683 &bull; WS /ws/stream &bull; SQLite Store-and-Forward</div>
+      <div class="header-actions">
+        <span style="font-size:12px;color:var(--muted);">MAVLink :14550 &bull; CoAP :5683 &bull; MQTT :1883 &bull; OPC-UA :4840</span>
+        <button id="outageBtn" class="outage-btn" onclick="toggleOutage()">SIMULATE UPSTREAM OUTAGE</button>
+      </div>
     </header>
 
     <section class="kpis">
-      <div class="kpi"><div class="kpi-label">Processed Envelopes</div><div class="kpi-value" id="kpiProcessed">0</div></div>
-      <div class="kpi"><div class="kpi-label">SQLite Buffered Queue</div><div class="kpi-value" id="kpiBuffered">0</div></div>
-      <div class="kpi"><div class="kpi-label">Rejected Frames</div><div class="kpi-value" id="kpiRejected">0</div></div>
-      <div class="kpi"><div class="kpi-label">Active WS Clients</div><div class="kpi-value" id="kpiClients">0</div></div>
+      <div class="kpi"><div class="kpi-label">Delivered Envelopes</div><div class="kpi-value" id="kpiProcessed">0</div><div class="kpi-sub" id="kpiReplayed">Replayed from SQLite: 0</div></div>
+      <div class="kpi" id="kpiBufferCard"><div class="kpi-label">SQLite Buffered Queue</div><div class="kpi-value" id="kpiBuffered">0</div><div class="kpi-sub">Store-and-Forward WAL</div></div>
+      <div class="kpi"><div class="kpi-label">Rejected Frames</div><div class="kpi-value" id="kpiRejected">0</div><div class="kpi-sub">Zero-Trust ACL</div></div>
+      <div class="kpi"><div class="kpi-label">Active WS Clients</div><div class="kpi-value" id="kpiClients">0</div><div class="kpi-sub">Northbound Egress</div></div>
     </section>
 
     <div class="grid">
@@ -265,7 +345,7 @@ const operatorConsoleHTML = `<!DOCTYPE html>
             <button onclick="clearStream()">CLEAR</button>
           </div>
         </div>
-        <div id="stream" class="stream"></div>
+        <div class="stream" id="stream"></div>
       </div>
 
       <div class="card">
@@ -280,17 +360,20 @@ const operatorConsoleHTML = `<!DOCTYPE html>
           <option value="MQTT">MQTT — Factory Edge Node</option>
         </select>
 
+        <label>Device Token (Zero-Trust ACL)</label>
+        <input id="inToken" value="ew69-uav-ats-key" />
+
         <label>Protocol</label>
         <input id="inProtocol" value="MAVLINK" />
 
         <label>Silo Origin</label>
         <input id="inOrigin" value="mavlink://u-space-corridor-south" />
 
-        <label>JSON Payload</label>
-        <textarea id="inPayload" rows="5">{"sys_id": 42, "alt_m": 118.4, "battery_pct": 89, "mode": "AUTO_MISSION"}</textarea>
+        <label>JSON Data</label>
+        <textarea id="inPayload" rows="4">{"sys_id": 42, "alt_m": 118.4, "battery_pct": 89, "mode": "AUTO_MISSION"}</textarea>
 
-        <button class="primary" onclick="sendFrame()">DISPATCH TO /INGEST &rarr;</button>
-        <div id="injectStatus" class="status-msg"></div>
+        <button class="primary" onclick="sendFrame()">DISPATCH TO /INGEST →</button>
+        <div class="status-msg" id="injectStatus"></div>
       </div>
     </div>
   </div>
@@ -298,6 +381,7 @@ const operatorConsoleHTML = `<!DOCTYPE html>
   <script>
     let activeFilter = "ALL";
     let paused = false;
+    let isOutage = false;
     const maxRows = 60;
 
     function setFilter(proto, btn) {
@@ -319,30 +403,71 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       document.getElementById("stream").innerHTML = "";
     }
 
+    async function toggleOutage() {
+      try {
+        const res = await fetch("/api/outage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ outage: !isOutage })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        updateOutageUI(Boolean(data.upstream_outage), data.buffered_queue ?? 0);
+        refreshHealth();
+      } catch (_) {}
+    }
+
+    function updateOutageUI(outage, bufferedCount) {
+      isOutage = outage;
+      const btn = document.getElementById("outageBtn");
+      const badge = document.getElementById("connBadge");
+      const status = document.getElementById("connStatus");
+      const bufCard = document.getElementById("kpiBufferCard");
+
+      if (isOutage) {
+        btn.textContent = "RESTORE LINK & REPLAY BUFFER (" + bufferedCount + ")";
+        btn.classList.add("restore");
+        badge.classList.add("badge-outage");
+        status.textContent = "UPSTREAM OUTAGE • BUFFERING TO SQLITE";
+        bufCard.classList.add("buffering");
+      } else {
+        btn.textContent = "SIMULATE UPSTREAM OUTAGE";
+        btn.classList.remove("restore");
+        badge.classList.remove("badge-outage");
+        status.textContent = "EDGE_ONLINE • 4 LISTENERS ACTIVE";
+        bufCard.classList.remove("buffering");
+      }
+    }
+
     function applyPreset() {
       const p = document.getElementById("presetSelect").value;
       const presets = {
         MAVLINK: {
+          token: "ew69-uav-ats-key",
           proto: "MAVLINK",
           origin: "mavlink://u-space-corridor-south",
           payload: '{"sys_id": 42, "alt_m": 118.4, "battery_pct": 89, "mode": "AUTO_MISSION"}'
         },
         OPCUA: {
+          token: "ew69-plc-edge-01",
           proto: "OPCUA",
           origin: "opcua://plant-plc-02",
           payload: '{"node": "ns=2;s=TurbineRPM", "rpm": 3420, "temp_c": 64.2}'
         },
         COAP: {
+          token: "ew69-dev-token",
           proto: "COAP",
           origin: "coap://field-gateway-09",
           payload: '{"soil_moisture": 31.8, "ambient_c": 29.4, "rssi": -72}'
         },
         MQTT: {
+          token: "ew69-dev-token",
           proto: "MQTT",
           origin: "mqtt://factory-edge-07",
           payload: '{"line": "SMT-A", "throughput_hr": 1480, "status": "NOMINAL"}'
         }
       };
+      document.getElementById("inToken").value = presets[p].token;
       document.getElementById("inProtocol").value = presets[p].proto;
       document.getElementById("inOrigin").value = presets[p].origin;
       document.getElementById("inPayload").value = presets[p].payload;
@@ -352,9 +477,10 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       const statusEl = document.getElementById("injectStatus");
       try {
         const body = {
+          device_token: document.getElementById("inToken").value.trim(),
           protocol: document.getElementById("inProtocol").value.trim(),
-          silo_origin: document.getElementById("inOrigin").value.trim(),
-          payload: JSON.parse(document.getElementById("inPayload").value)
+          silo: document.getElementById("inOrigin").value.trim(),
+          data: JSON.parse(document.getElementById("inPayload").value)
         };
         const res = await fetch("/ingest", {
           method: "POST",
@@ -363,8 +489,10 @@ const operatorConsoleHTML = `<!DOCTYPE html>
         });
         if (!res.ok) throw new Error(await res.text());
         const env = await res.json();
-        statusEl.style.color = "var(--green)";
-        statusEl.textContent = "Stitched " + (env.envelope_id || "frame") + " [" + (env.priority || "OK") + "]";
+        statusEl.style.color = env.status === "BUFFERED" ? "var(--amber)" : "var(--green)";
+        statusEl.textContent = env.status === "BUFFERED"
+          ? "Queued " + (env.envelope_id || "frame") + " in SQLite [BUFFERED]"
+          : "Stitched " + (env.envelope_id || "frame") + " [" + (env.priority || "OK") + "]";
         refreshHealth();
       } catch (err) {
         statusEl.style.color = "var(--red)";
@@ -376,10 +504,13 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       try {
         const res = await fetch("/health");
         const data = await res.json();
+        const buffered = data.buffered_queue ?? 0;
         document.getElementById("kpiProcessed").textContent = data.processed_envelopes ?? 0;
-        document.getElementById("kpiBuffered").textContent = data.buffered_queue ?? 0;
+        document.getElementById("kpiReplayed").textContent = "Replayed from SQLite: " + (data.replayed_envelopes ?? 0);
+        document.getElementById("kpiBuffered").textContent = buffered;
         document.getElementById("kpiRejected").textContent = data.rejected_frames ?? 0;
         document.getElementById("kpiClients").textContent = data.ws_clients ?? 0;
+        updateOutageUI(Boolean(data.upstream_outage), buffered);
       } catch (_) {}
     }
 
@@ -389,7 +520,7 @@ const operatorConsoleHTML = `<!DOCTYPE html>
       const statusBadge = document.getElementById("connStatus");
 
       ws.onopen = () => {
-        statusBadge.textContent = "EDGE_ONLINE \u2022 WS STREAMING";
+        statusBadge.textContent = "EDGE_ONLINE • 4 LISTENERS ACTIVE";
         refreshHealth();
       };
 
@@ -402,12 +533,14 @@ const operatorConsoleHTML = `<!DOCTYPE html>
 
           const stream = document.getElementById("stream");
           const row = document.createElement("div");
-          row.className = "row";
+          const isRep = env.status === "REPLAYED_OK";
+          row.className = isRep ? "row replayed" : "row";
           const prio = env.priority || "STANDARD";
+          const statusClass = isRep ? "status-replayed" : "";
           row.innerHTML =
             '<div class="row-top">' +
-              '<span><strong>' + (env.envelope_id || "env") + '</strong> &bull; ' + (env.silo_origin || p) + '</span>' +
-              '<span class="pill p-' + prio + '">' + prio + ' &bull; ' + (env.status || "OK") + '</span>' +
+              '<div><strong>' + (env.envelope_id || "env") + '</strong> &bull; <span style="color:var(--accent)">' + (env.silo_origin || p) + '</span></div>' +
+              '<div><span class="pill p-' + prio + '">' + prio + '</span> <span class="' + statusClass + '" style="margin-left:6px;">' + (env.status || "OK") + '</span></div>' +
             '</div>' +
             '<div class="payload">' + JSON.stringify(env) + '</div>';
 
@@ -425,7 +558,7 @@ const operatorConsoleHTML = `<!DOCTYPE html>
     }
 
     connectWS();
-    setInterval(refreshHealth, 2000);
+    setInterval(refreshHealth, 1500);
   </script>
 </body>
 </html>`

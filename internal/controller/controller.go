@@ -20,23 +20,39 @@ type Dispatcher interface {
 // It enforces zero-trust device identity, assigns deterministic priority lanes,
 // normalizes silo payloads, and manages Store-and-Forward resilience.
 type ThinController struct {
-	allowedTokens map[string]bool
-	buf           *buffer.SQLiteBuffer
-	dispatcher    Dispatcher
-	processed     atomic.Uint64
-	rejected      atomic.Uint64
+	allowedTokens   map[string]bool
+	buf             *buffer.SQLiteBuffer
+	dispatcher      Dispatcher
+	processed       atomic.Uint64
+	rejected        atomic.Uint64
+	replayed        atomic.Uint64
+	simulateOutage  atomic.Bool
 }
 
 func NewThinController(buf *buffer.SQLiteBuffer, dispatcher Dispatcher) *ThinController {
 	return &ThinController{
 		allowedTokens: map[string]bool{
-			"ew69-dev-token":   true,
-			"ew69-uav-ats-key": true,
-			"ew69-plc-edge-01": true,
+			"ew69-dev-token":           true,
+			"ew69-uav-ats-key":         true,
+			"ew69-plc-edge-01":         true,
+			"ew69-mavlink-edge-token":  true,
 		},
 		buf:        buf,
 		dispatcher: dispatcher,
 	}
+}
+
+// SetSimulateOutage toggles simulated upstream link loss for Store-and-Forward testing.
+func (c *ThinController) SetSimulateOutage(outage bool) {
+	c.simulateOutage.Store(outage)
+	if !outage {
+		c.FlushBuffer()
+	}
+}
+
+// IsOutageSimulated reports whether upstream delivery is currently paused.
+func (c *ThinController) IsOutageSimulated() bool {
+	return c.simulateOutage.Load()
 }
 
 // Ingest validates, normalizes, and routes a raw southbound frame.
@@ -63,6 +79,15 @@ func (c *ThinController) Ingest(frame envelope.RawFrame) (envelope.Envelope, err
 		Status:        "OK",
 	}
 
+	// During a simulated or real upstream outage, persist immediately to SQLite
+	if c.simulateOutage.Load() {
+		env.Status = "BUFFERED"
+		if bufErr := c.buf.Enqueue(env); bufErr != nil {
+			log.Printf("[controller] buffer enqueue failed: %v", bufErr)
+		}
+		return env, nil
+	}
+
 	// First replay any previously buffered frames so ordering is preserved
 	c.FlushBuffer()
 
@@ -78,23 +103,28 @@ func (c *ThinController) Ingest(frame envelope.RawFrame) (envelope.Envelope, err
 	return env, nil
 }
 
-// FlushBuffer replays buffered envelopes when upstream endpoints recover.
-func (c *ThinController) FlushBuffer() {
-	if c.buf.Count() == 0 {
-		return
-	}
-	batch, err := c.buf.DrainBatch(25)
-	if err != nil {
-		return
-	}
-	for _, env := range batch {
-		env.Status = "REPLAYED_OK"
-		if err := c.dispatcher.Dispatch(env); err != nil {
-			_ = c.buf.Enqueue(env)
+// FlushBuffer replays all buffered envelopes when upstream endpoints recover.
+func (c *ThinController) FlushBuffer() int {
+	totalReplayed := 0
+	for c.buf.Count() > 0 {
+		batch, err := c.buf.DrainBatch(25)
+		if err != nil || len(batch) == 0 {
 			break
 		}
-		c.processed.Add(1)
+		for i, env := range batch {
+			env.Status = "REPLAYED_OK"
+			if err := c.dispatcher.Dispatch(env); err != nil {
+				for _, rem := range batch[i:] {
+					_ = c.buf.Enqueue(rem)
+				}
+				return totalReplayed
+			}
+			c.processed.Add(1)
+			c.replayed.Add(1)
+			totalReplayed++
+		}
 	}
+	return totalReplayed
 }
 
 func (c *ThinController) resolvePolicy(proto string) (envelope.Priority, []string) {
@@ -114,6 +144,8 @@ func (c *ThinController) Stats() map[string]interface{} {
 	return map[string]interface{}{
 		"processed_envelopes": c.processed.Load(),
 		"rejected_frames":     c.rejected.Load(),
+		"replayed_envelopes":  c.replayed.Load(),
 		"buffered_queue":      c.buf.Count(),
+		"upstream_outage":     c.simulateOutage.Load(),
 	}
 }

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://eway69.net",
+  "manifest_version": "1.0",
+  "signature_alg": "Ed25519",
+  "key_id": "eway69-prod-root-2026",
+  "signature": "base64_encoded_ed25519_signature_over_canonical_payload_bytes",
+  "payload": {
+    "revision": 42,
+    "issued_at_utc": "2026-12-31T14:30:00Z",
+    "expires_at_utc": "2027-01-07T14:30:00Z",
+    "poll_interval_sec": 120,
+    "node": {
+      "node_id": "store-chennai-04",
+      "fleet_group": "retail-south-in",
+      "silo_acl": ["mqtt://pos-local", "coap://shelf-sensors"]
+    },
+    "runtime_release": {
+      "version": "v1.4.2",
+      "arch": "linux-arm64",
+      "binary_url": "https://eway69.net",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "auto_upgrade": true
+    },
+    "adapters": [
+      {
+        "id": "mqtt-pos",
+        "protocol": "MQTT",
+        "listen_addr": "127.0.0.1:1883",
+        "enabled": true,
+        "secret_ref": "local://mqtt_broker_creds"
+      },
+      {
+        "id": "coap-env",
+        "protocol": "COAP",
+        "listen_addr": "0.0.0.0:5683",
+        "enabled": true
+      }
+    ],
+    "routing_rules": [
+      {
+        "match_silo": "mqtt://pos-local/transactions/*",
+        "priority": "HIGH",
+        "targets": ["https://eway69.net", "wss://eway69.online/ws/stream"],
+        "buffer_on_offline": true
+      },
+      {
+        "match_silo": "coap://shelf-sensors/*",
+        "priority": "LOW_POWER",
+        "targets": ["https://eway69.net"],
+        "buffer_on_offline": true
+      }
+    ],
+    "buffer_policy": {
+      "sqlite_path": "/var/lib/eway69/eway69_edge_buffer.db",
+      "max_disk_mb": 512,
+      "replay_batch_size": 25
+    }
+  }
+}
+
+// control plane (broker.eway69.net or a Git-backed CDN) serves this document per node or fleet group.
+// The signature field signs the canonical JSON bytes of payload
+// using your release team's Ed25519 private key.
