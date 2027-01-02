@@ -77,8 +77,8 @@ func (h *NorthboundHub) Dispatch(env envelope.Envelope) error {
 		_ = resp.Body.Close()
 	}
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for conn := range h.clients {
 		if err := conn.WriteMessage(websocket.TextMessage, payload); err != nil {
 			log.Printf("[egress:ws] write error: %v", err)
